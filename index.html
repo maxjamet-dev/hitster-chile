@@ -172,10 +172,12 @@ async function next(){
 $('play').onclick=()=>{
  if(!cur||!ready)return;
  if(!audio.paused){stop();return}
- try{audio.currentTime=0}catch(e){}
- audio.play().then(()=>{$('front').classList.add('spin');$('play').textContent='❚❚ Pausa';timer=setTimeout(stop,+$('len').value*1000)}).catch(()=>st('El navegador bloqueó el audio. Toca ▶ de nuevo.'))};
+ const shown=$('card').classList.contains('on');
+ // tapada: parte del inicio y corta al largo elegido. Revelada: sigue desde donde quedó, sin corte.
+ if(!shown){try{audio.currentTime=0}catch(e){}}else if(audio.ended||audio.currentTime>=audio.duration-0.5){try{audio.currentTime=0}catch(e){}}
+ audio.play().then(()=>{$('front').classList.add('spin');$('play').textContent='❚❚ Pausa';if(!shown)timer=setTimeout(stop,+$('len').value*1000)}).catch(()=>st('El navegador bloqueó el audio. Toca ▶ de nuevo.'))};
 audio.onended=stop;
-$('rev').onclick=()=>{if(!cur)return;$('card').classList.toggle('on')};
+$('rev').onclick=()=>{if(!cur)return;const on=$('card').classList.toggle('on');if(on&&ready&&audio.paused){$('play').textContent='▶ Seguir';$('play').click()}else if(!on)stop()};
 $('next').onclick=next;
 $('decs').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;const d=+b.dataset.d;on.has(d)?on.delete(d):on.add(d);b.setAttribute('aria-pressed',on.has(d));store.set('hc-decs',[...on]);counts()};
 $('cl').onclick=()=>{incCl=!incCl;$('cl').setAttribute('aria-pressed',incCl);$('cl').textContent=incCl?'Sí':'No';store.set('hc-cl',incCl);counts()};
