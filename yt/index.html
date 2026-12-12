@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Hitster Chile · YouTube</title>
+<title>Hitster Chile · Extendida</title>
 <meta name="description" content="Juego musical tipo Hitster con canciones que sonaron en Chile: escucha un fragmento, adivina el año y revela la tarjeta.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
@@ -40,20 +40,13 @@ header{display:flex;justify-content:space-between;align-items:center;gap:12px;ma
 .links a{color:#141414;background:#14141418;padding:8px 12px;border-radius:99px;font-size:14px;font-weight:500;text-decoration:none}
 </style>
 <main>
-<header><h1>Hitster Chile <small style="font:500 14px Rubik;color:var(--acc)">YouTube</small></h1><div id="count"></div></header>
+<header><h1>Hitster Chile <small style="font:500 14px Rubik;color:var(--acc)">extendida</small></h1><div id="count"></div></header>
 <div class="stage"><div class="card" id="card">
  <div class="face front" id="front"><div class="disc"></div><div id="hint">Toca ▶ para escuchar</div></div>
  <div class="face back"><div id="year"></div><div id="title"></div><div id="artist"></div><div id="tag"></div>
   <div class="links"><a id="yt" target="_blank" rel="noopener">YouTube</a><a id="sp" target="_blank" rel="noopener">Spotify</a></div></div>
 </div></div>
 
-<style>
-#vwrap{position:relative;aspect-ratio:16/9;border-radius:16px;overflow:hidden;margin:-4px 0 16px;background:#000}
-#vwrap iframe,#ytp{position:absolute;inset:0;width:100%;height:100%;border:0}
-#vcover{position:absolute;inset:0;background:var(--pan);display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:14px;text-align:center;padding:12px}
-#vwrap.open #vcover{display:none}
-</style>
-<div id="vwrap"><div id="ytp"></div><div id="vcover">El video aparece al revelar</div></div>
 <style>
 .ctl{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
 .ctl button{min-height:56px;border:0;border-radius:16px;font-weight:700;font-size:16px;cursor:pointer}
@@ -95,15 +88,16 @@ section.set{background:var(--pan);border-radius:20px;padding:16px}
  <div class="row"><span>Solo años ya confirmados</span><button class="sw" id="ver" aria-pressed="false">No</button></div>
  <div class="row"><span id="left"></span><button id="reset">Reiniciar partida</button></div>
  <details><summary>Canciones sacadas (<span id="bcount">0</span>)</summary><ul id="blist"></ul><button id="bcopy">Copiar lista para Claude</button></details>
- <p class="note">Versión YouTube: el fragmento parte justo antes de la parte más repetida del video (casi siempre el coro) y al revelar sigue la canción completa. Si una canción no tiene video, usa el adelanto de 30 segundos. El año es el de la primera publicación de la grabación, no el del remaster. Si un artista tiene muchas canciones, igual no sale seguido: la app reparte el turno entre artistas y décadas. Las sacadas quedan guardadas en este celular.</p>
+ <p class="note">Versión extendida: para adivinar suena el adelanto de Apple Music y al revelar suena el de Deezer, que suele ser otra parte de la canción (unos 60 s en total). Incluye las canciones de tus playlists. El año es el de la primera publicación de la grabación, no el del remaster. Si un artista tiene muchas canciones, igual no sale seguido: la app reparte el turno entre artistas y décadas. Las sacadas quedan guardadas en este celular.</p>
 </section>
 </main>
 
 <script src="../songs.js"></script>
+<script src="../songs-extra.js"></script>
 <script>
 {
 // [título, artista, año, chilena(1), verificado en web(1)]
-const S=SONGS.map(s=>({t:s[0],a:s[1],y:s[2],cl:!!s[3],v:!!s[4],d:Math.floor(s[2]/10)*10}));
+const S=SONGS.concat(typeof SONGS_EXTRA!=="undefined"?SONGS_EXTRA:[]).map(s=>({t:s[0],a:s[1],y:s[2],cl:!!s[3],v:!!s[4],d:Math.floor(s[2]/10)*10}));
 const normK=x=>x.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]/g,'');
 S.forEach(s=>{s.id=normK(s.a)+'|'+normK(s.t);s.art=normK(s.a.split(/,| & | feat| y /i)[0])});
 
@@ -113,14 +107,8 @@ const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e)
 let on=new Set(store.get('hc-decs',DECS)),incCl=store.get('hc-cl',true),onlyV=store.get('hc-v',false);
 let played=new Set(store.get('hc-played2',[])),banned=new Set(store.get('hc-banned',[])),recent=store.get('hc-recent',[]);
 let cur=null,ready=null,timer=null,token=0;
-const audio=new Audio();audio.preload='auto';
-// --- YouTube: datos {id:[videoId,segundoCoro]} en yt.json; sin dato, usa el adelanto de 30 s ---
-let YTD={},yt=null,ytReady=false,useYT=false,ytStart=0;
-fetch('yt.json').then(r=>r.ok?r.json():{}).then(d=>{YTD=d||{};counts()}).catch(()=>{});
-window.onYouTubeIframeAPIReady=()=>{yt=new YT.Player('ytp',{playerVars:{playsinline:1,controls:1,rel:0,modestbranding:1},events:{onReady:()=>{ytReady=true;if(useYT&&cur)cueYT()},onStateChange:e=>{const p=e.data===1;$('front').classList.toggle('spin',p);$('play').textContent=p?'❚❚ Pausa':($('card').classList.contains('on')?'▶ Seguir':'▶ Escuchar')},onError:()=>{useYT=false;st('Este video no se puede reproducir aquí; uso el adelanto.');loadPreview(token)}}})};
-{const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';document.head.appendChild(s)}
-function cueYT(){const d=YTD[cur.id];ytStart=Math.max(0,(d[1]||30)-3);yt.cueVideoById({videoId:d[0],startSeconds:ytStart});ready='yt';$('play').disabled=false;$('hint').textContent='Toca ▶ para escuchar'}
-async function loadPreview(tk){const url=await findPreview(cur);if(tk!==token)return;$('play').disabled=false;if(url){ready=url;audio.src=url;audio.load();$('hint').textContent='Toca ▶ para escuchar'}else{$('hint').textContent='Sin audio para esta';st('No encontré el audio. Revela y ábrela en YouTube, o pasa a la siguiente.')}}
+const audio1=new Audio(),audio2=new Audio();audio1.preload=audio2.preload='auto';
+let audio=audio1,second=null; // 1º Apple (para adivinar), 2º Deezer (otra parte de la canción, al revelar)
 
 const label=d=>(d<2000?String(d).slice(2):d)+'s';
 $('decs').innerHTML=DECS.map(d=>`<button class="chip" data-d="${d}" aria-pressed="${on.has(d)}">${label(d)}</button>`).join('');
@@ -155,11 +143,11 @@ function pick(list,song,tk,ak){const T=norm(song.t).split(' ')[0],A=norm(song.a)
  return ok.find(r=>norm(r[tk]).includes(norm(song.t)))||ok.find(r=>norm(r[tk]).includes(T))}
 async function findPreview(song){
  const q=encodeURIComponent(song.a+' '+song.t);
- try{for(const c of['CL','US']){const d=await jsonp(`https://itunes.apple.com/search?term=${q}&entity=song&limit=15&country=${c}`);const r=pick(d.results||[],song,'trackName','artistName');if(r&&r.previewUrl)return r.previewUrl}}catch(e){}
- try{const d=await jsonp(`https://api.deezer.com/search?q=${q}&output=jsonp&limit=15`);const r=pick((d.data||[]).map(x=>({...x,an:x.artist&&x.artist.name})),song,'title','an');if(r&&r.preview)return r.preview}catch(e){}
- return null}
+ const ap=(async()=>{try{for(const c of['CL','US']){const d=await jsonp(`https://itunes.apple.com/search?term=${q}&entity=song&limit=15&country=${c}`);const r=pick(d.results||[],song,'trackName','artistName');if(r&&r.previewUrl)return r.previewUrl}}catch(e){}return null})();
+ const dz=(async()=>{try{const d=await jsonp(`https://api.deezer.com/search?q=${q}&output=jsonp&limit=15`);const r=pick((d.data||[]).map(x=>({...x,an:x.artist&&x.artist.name})),song,'title','an');if(r&&r.preview)return r.preview}catch(e){}return null})();
+ const [a,b]=await Promise.all([ap,dz]);return {a,b}}
 
-function stop(){clearTimeout(timer);audio.pause();try{if(yt&&ytReady)yt.pauseVideo()}catch(e){}$('front').classList.remove('spin');$('play').textContent='▶ Escuchar'}
+function stop(){clearTimeout(timer);audio1.pause();audio2.pause();$('front').classList.remove('spin');$('play').textContent='▶ Escuchar'}
 async function next(){
  stop();$('card').classList.remove('on');
  let p=pool();if(!p.length){cur=null;st('Elige al menos una década.');counts();return}
@@ -169,23 +157,23 @@ async function next(){
  setTimeout(()=>{$('year').textContent=cur.y;$('title').textContent=cur.t;$('artist').textContent=cur.a;$('tag').textContent=(cur.cl?'Chilena · ':'')+label(cur.d);
  const q=encodeURIComponent(cur.a+' '+cur.t);$('yt').href='https://www.youtube.com/results?search_query='+q;$('sp').href='https://open.spotify.com/search/'+q},300);
  const tk=++token;ready=null;$('play').disabled=true;$('hint').textContent='Cargando canción…';st('');
- $('vwrap').classList.remove('open');
- useYT=!!YTD[cur.id];
- if(useYT){if(ytReady)cueYT()}else loadPreview(tk);
+ const r=await findPreview(cur);if(tk!==token)return;
+ $('play').disabled=false;audio=audio1;second=null;
+ const url=r.a||r.b;
+ if(url){ready=url;audio1.src=url;audio1.load();if(r.a&&r.b){second=r.b;audio2.src=r.b;audio2.load()}$('hint').textContent='Toca ▶ para escuchar'}
+ else{$('hint').textContent='Sin audio para esta';st('No encontré el adelanto. Revela y ábrela en YouTube, o pasa a la siguiente.')}
 }
 $('play').onclick=()=>{
  if(!cur||!ready)return;
- if(useYT){const shown=$('card').classList.contains('on');
-  if(yt.getPlayerState()===1){stop();return}
-  if(!shown)yt.seekTo(ytStart,true);
-  yt.playVideo();if(!shown){clearTimeout(timer);timer=setTimeout(stop,+$('len').value*1000)}return}
  if(!audio.paused){stop();return}
  const shown=$('card').classList.contains('on');
  // tapada: parte del inicio y corta al largo elegido. Revelada: sigue desde donde quedó, sin corte.
  if(!shown){try{audio.currentTime=0}catch(e){}}else if(audio.ended||audio.currentTime>=audio.duration-0.5){try{audio.currentTime=0}catch(e){}}
  audio.play().then(()=>{$('front').classList.add('spin');$('play').textContent='❚❚ Pausa';if(!shown)timer=setTimeout(stop,+$('len').value*1000)}).catch(()=>st('El navegador bloqueó el audio. Toca ▶ de nuevo.'))};
-audio.onended=stop;
-$('rev').onclick=()=>{if(!cur)return;const on=$('card').classList.toggle('on');$('vwrap').classList.toggle('open',on);if(on&&useYT&&ready){clearTimeout(timer);if(yt.getPlayerState()!==1)yt.playVideo();return}if(on&&ready&&audio.paused){$('play').textContent='▶ Seguir';$('play').click()}else if(!on)stop()};
+audio1.onended=audio2.onended=stop;
+$('rev').onclick=()=>{if(!cur)return;const on=$('card').classList.toggle('on');
+ if(on&&second){stop();audio=audio2;try{audio2.currentTime=0}catch(e){}audio2.play().then(()=>{$('front').classList.add('spin');$('play').textContent='❚❚ Pausa'}).catch(()=>{$('play').textContent='▶ Seguir'});return}
+ if(!on){audio=audio1}if(on&&ready&&audio.paused){$('play').textContent='▶ Seguir';$('play').click()}else if(!on)stop()};
 $('next').onclick=next;
 $('decs').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;const d=+b.dataset.d;on.has(d)?on.delete(d):on.add(d);b.setAttribute('aria-pressed',on.has(d));store.set('hc-decs',[...on]);counts()};
 $('cl').onclick=()=>{incCl=!incCl;$('cl').setAttribute('aria-pressed',incCl);$('cl').textContent=incCl?'Sí':'No';store.set('hc-cl',incCl);counts()};
