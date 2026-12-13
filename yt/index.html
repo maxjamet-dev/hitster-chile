@@ -208,7 +208,10 @@ async function spStart(){const [uri,dur]=cur.sp;const from=+$('spfrom').value*10
  const go=()=>spApi('PUT','/me/player/play?device_id='+d.id,{uris:[uri],position_ms:pos});
  try{await go()}catch(e){if(e.status===404||e.reason==='NO_ACTIVE_DEVICE'){
   try{await spApi('PUT','/me/player',{device_ids:[d.id],play:false});await go()}catch(e2){cdHide();st('Spotify no respondió: '+e2.message);return false}}else{cdHide();st('Spotify: '+(e.status===403?'tu cuenta necesita Premium o no está autorizada en la app de Spotify':e.message));return false}}
- SP.playing=true;SP.t0=Date.now();SP.pos0=pos;$('front').classList.add('spin');$('play').textContent='❚❚ Pausa';$('plus').hidden=false;wake();
+ SP.playing=true;SP.t0=Date.now();SP.pos0=pos;
+ // La app de Spotify en el celular a veces ignora position_ms al empezar: forzamos el salto y lo verificamos.
+ if(pos>0){const seek=()=>spApi('PUT','/me/player/seek?position_ms='+pos+'&device_id='+d.id).then(()=>{SP.t0=Date.now();SP.pos0=pos}).catch(()=>{});
+  setTimeout(seek,700);setTimeout(async()=>{try{const s=await spApi('GET','/me/player');if(s&&s.progress_ms!=null&&s.progress_ms<pos-3000)seek()}catch(e){}},2200)}$('front').classList.add('spin');$('play').textContent='❚❚ Pausa';$('plus').hidden=false;wake();
  const len=+$('len').value;clearTimeout(timer);if(len>0&&!$('card').classList.contains('on'))timer=setTimeout(()=>{if(!$('card').classList.contains('on'))stop()},len*1000);return true}
 async function spResume(){try{await spApi('PUT','/me/player/play'+(SP.dev?'?device_id='+SP.dev:''));SP.playing=true;SP.t0=Date.now();$('front').classList.add('spin');$('play').textContent='❚❚ Pausa'}catch(e){st('Spotify: '+e.message)}}
 // --- boca abajo: cuenta regresiva y giro para revelar
