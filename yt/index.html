@@ -55,6 +55,11 @@ header{display:flex;justify-content:space-between;align-items:center;gap:12px;ma
 #next{background:var(--pan);border:2px solid #3a3a3a}
 button:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 button:disabled{opacity:.45}
+#plus{width:100%;min-height:48px;margin-top:10px;border-radius:16px;border:2px solid #3a3a3a;background:var(--pan);font-weight:700;cursor:pointer}
+#cd{position:fixed;inset:0;z-index:50;background:#141414f2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:24px}
+#cd[hidden]{display:none}#cdn{font:120px/1 'Archivo Black',sans-serif;color:var(--acc)}#cdt{font-size:20px;font-weight:700}#cdx{margin-top:20px;min-height:48px;padding:0 20px;border-radius:14px;border:2px solid #3a3a3a;background:transparent;color:var(--ink);font-weight:700}
+#spbox{border-bottom:1px solid #2c2c2c;padding-bottom:12px;margin-bottom:14px}#spst{color:var(--mut);font-size:14px;margin:4px 0 10px}
+#spconn{min-height:48px;width:100%;border:0;border-radius:14px;background:#1ed760;color:#141414;font-weight:700;font-size:16px;cursor:pointer}
 #ban{width:100%;min-height:48px;margin-top:10px;border-radius:16px;border:2px dashed #3a3a3a;background:transparent;font-weight:500;cursor:pointer}
 details{border-top:1px solid #2c2c2c;padding-top:8px;margin-top:4px}
 summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:500}
@@ -64,6 +69,7 @@ summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weig
 #status{min-height:22px;color:var(--mut);font-size:14px;text-align:center;margin:10px 0 18px}
 </style>
 <div class="ctl"><button id="play">▶ Escuchar</button><button id="rev">Revelar</button><button id="next">Siguiente</button></div>
+<button id="plus" hidden>+15 s</button>
 <button id="ban">🙈 Nadie la conoce: sacarla</button>
 <div id="status"></div>
 
@@ -80,11 +86,17 @@ section.set{background:var(--pan);border-radius:20px;padding:16px}
 #reset{background:transparent;border:2px solid #3a3a3a;border-radius:12px;min-height:44px;padding:0 14px;cursor:pointer}
 .note{color:var(--mut);font-size:13px;margin-top:14px}
 </style>
+<div id="cd" hidden><div id="cdn">3</div><div id="cdt">Deja el celular boca abajo</div><div style="color:var(--mut)">Para revelar, dalo vuelta.</div><button id="cdx">Revelar sin dar vuelta</button></div>
 <section class="set">
+ <div id="spbox"><h2>Spotify (canción completa)</h2><p id="spst">No conectado: suenan los adelantos de 30 s.</p>
+ <button id="spconn">Conectar con Spotify</button>
+ <div class="row"><span>Usar Spotify</span><button class="sw" id="spuse" aria-pressed="true">Sí</button></div>
+ <div class="row"><span>Partir desde</span><select id="spfrom"><option value="0">el inicio</option><option value="30">0:30</option><option value="45" selected>0:45</option><option value="60">1:00</option></select></div>
+ <div class="row"><span>Modo boca abajo</span><button class="sw" id="fd" aria-pressed="true">Sí</button></div></div>
  <h2>Décadas</h2>
  <div class="chips" id="decs"></div>
  <div class="row"><span>Incluir canciones chilenas</span><button class="sw" id="cl" aria-pressed="true">Sí</button></div>
- <div class="row"><span>Largo del fragmento</span><select id="len"><option value="10">10 s</option><option value="20" selected>20 s</option><option value="30">30 s</option></select></div>
+ <div class="row"><span>Largo del fragmento</span><select id="len"><option value="10">10 s</option><option value="20" selected>20 s</option><option value="30">30 s</option><option value="45">45 s</option><option value="60">1 min</option><option value="90">1:30</option><option value="0">Sin corte</option></select></div>
  <div class="row"><span>Solo años ya confirmados</span><button class="sw" id="ver" aria-pressed="false">No</button></div>
  <div class="row"><span id="left"></span><button id="reset">Reiniciar partida</button></div>
  <details><summary>Canciones sacadas (<span id="bcount">0</span>)</summary><ul id="blist"></ul><button id="bcopy">Copiar lista para Claude</button></details>
@@ -147,7 +159,7 @@ async function findPreview(song){
  const dz=(async()=>{try{const d=await jsonp(`https://api.deezer.com/search?q=${q}&output=jsonp&limit=15`);const r=pick((d.data||[]).map(x=>({...x,an:x.artist&&x.artist.name})),song,'title','an');if(r&&r.preview)return r.preview}catch(e){}return null})();
  const [a,b]=await Promise.all([ap,dz]);return {a,b}}
 
-function stop(){clearTimeout(timer);audio1.pause();audio2.pause();$('front').classList.remove('spin');$('play').textContent='▶ Escuchar'}
+function stop(){clearTimeout(timer);if(SP.playing){SP.playing=false;spApi('PUT','/me/player/pause').catch(()=>{})}audio1.pause();audio2.pause();$('front').classList.remove('spin');$('play').textContent='▶ Escuchar';$('plus').hidden=true}
 async function next(){
  stop();$('card').classList.remove('on');
  let p=pool();if(!p.length){cur=null;st('Elige al menos una década.');counts();return}
@@ -157,21 +169,75 @@ async function next(){
  setTimeout(()=>{$('year').textContent=cur.y;$('title').textContent=cur.t;$('artist').textContent=cur.a;$('tag').textContent=(cur.cl?'Chilena · ':'')+label(cur.d);
  const q=encodeURIComponent(cur.a+' '+cur.t);$('yt').href='https://www.youtube.com/results?search_query='+q;$('sp').href='https://open.spotify.com/search/'+q},300);
  const tk=++token;ready=null;$('play').disabled=true;$('hint').textContent='Cargando canción…';st('');
+ if(SP.use()){const t=await spFind(cur);if(tk!==token)return;$('play').disabled=false;if(t){ready='sp';cur.sp=t;$('hint').textContent='Toca ▶ para escuchar';return}st('No la encontré en Spotify; uso el adelanto.')}
  const r=await findPreview(cur);if(tk!==token)return;
  $('play').disabled=false;audio=audio1;second=null;
  const url=r.a||r.b;
  if(url){ready=url;audio1.src=url;audio1.load();if(r.a&&r.b){second=r.b;audio2.src=r.b;audio2.load()}$('hint').textContent='Toca ▶ para escuchar'}
  else{$('hint').textContent='Sin audio para esta';st('No encontré el adelanto. Revela y ábrela en YouTube, o pasa a la siguiente.')}
 }
+
+// ================= Spotify (Premium): controla la app de Spotify del mismo celular =================
+const SPC='3604461d3acc49b191f51bc5e16f4845',RED='https://maxjamet-dev.github.io/hitster-chile/yt/',SCOPE='user-modify-playback-state user-read-playback-state';
+const SP={tok:store.get('hc-sp',null),dev:store.get('hc-spdev',null),use:()=>!!SP.tok&&store.get('hc-spuse',true),playing:false,t0:0,pos0:0,cache:store.get('hc-spc',{})};
+const b64u=buf=>btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+async function spLogin(){const v=b64u(crypto.getRandomValues(new Uint8Array(48)));store.set('hc-spv',v);const ch=b64u(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
+ location.href='https://accounts.spotify.com/authorize?'+new URLSearchParams({client_id:SPC,response_type:'code',redirect_uri:RED,scope:SCOPE,code_challenge_method:'S256',code_challenge:ch})}
+async function spTokenReq(params){const r=await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:SPC,...params})});const j=await r.json();if(!r.ok)throw new Error(j.error_description||j.error||'token');
+ SP.tok={at:j.access_token,rt:j.refresh_token||(SP.tok&&SP.tok.rt),exp:Date.now()+j.expires_in*1000};store.set('hc-sp',SP.tok);return SP.tok.at}
+async function spAt(){if(!SP.tok)throw new Error('nologin');if(Date.now()<SP.tok.exp-60000)return SP.tok.at;
+ try{return await spTokenReq({grant_type:'refresh_token',refresh_token:SP.tok.rt})}catch(e){SP.tok=null;store.set('hc-sp',null);spUI();throw e}}
+async function spApi(m,p,body){const at=await spAt();const r=await fetch('https://api.spotify.com/v1'+p,{method:m,headers:{Authorization:'Bearer '+at,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
+ if(r.status===204||r.status===202)return {};let j={};try{j=await r.json()}catch(e){}if(!r.ok){const e=new Error((j.error&&j.error.message)||r.status);e.status=r.status;e.reason=j.error&&j.error.reason;throw e}return j}
+async function spFind(s){if(SP.cache[s.id])return SP.cache[s.id];
+ const na=norm(s.a).split(' ').filter(w=>w.length>2)[0]||norm(s.a),nt=norm(s.t);
+ const tryQ=async q=>{const j=await spApi('GET','/search?type=track&limit=10&market=from_token&q='+encodeURIComponent(q));const it=(j.tracks&&j.tracks.items)||[];
+  const ok=it.filter(x=>!bad.test(x.name)&&x.artists.some(a=>norm(a.name).includes(na)));return ok.find(x=>norm(x.name).startsWith(nt.split(' ')[0]))||ok[0]};
+ let t=null;try{t=await tryQ(`track:${s.t.replace(/\(.*?\)/g,'')} artist:${s.a.split(/,| & | feat/i)[0]}`)||await tryQ(s.a+' '+s.t)}catch(e){if(e.message==='nologin')return null;st('Spotify: '+e.message);return null}
+ if(!t)return null;const v=[t.uri,t.duration_ms];SP.cache[s.id]=v;try{store.set('hc-spc',SP.cache)}catch(e){}return v}
+async function spDevice(){const j=await spApi('GET','/me/player/devices');const ds=j.devices||[];
+ const d=ds.find(x=>x.id===SP.dev)||ds.find(x=>x.type==='Smartphone')||ds.find(x=>x.is_active)||ds[0];if(d){SP.dev=d.id;store.set('hc-spdev',d.id)}return d}
+let wl=null;const wake=async()=>{try{wl=await navigator.wakeLock.request('screen')}catch(e){}};
+async function spStart(){const [uri,dur]=cur.sp;const from=+$('spfrom').value*1000;const pos=Math.max(0,Math.min(from,dur-90000));
+ const go=()=>spApi('PUT','/me/player/play'+(SP.dev?'?device_id='+SP.dev:''),{uris:[uri],position_ms:pos});
+ try{await go()}catch(e){if(e.status===404||e.reason==='NO_ACTIVE_DEVICE'){const d=await spDevice().catch(()=>null);if(!d){cdHide();st('Abre la app de Spotify en este celular, pon play a cualquier canción 2 segundos y vuelve aquí.');return false}
+  try{await spApi('PUT','/me/player',{device_ids:[d.id],play:false});await go()}catch(e2){cdHide();st('Spotify no respondió: '+e2.message);return false}}else{cdHide();st('Spotify: '+(e.status===403?'tu cuenta necesita Premium o no está autorizada en la app de Spotify':e.message));return false}}
+ SP.playing=true;SP.t0=Date.now();SP.pos0=pos;$('front').classList.add('spin');$('play').textContent='❚❚ Pausa';$('plus').hidden=false;wake();
+ const len=+$('len').value;clearTimeout(timer);if(len>0&&!$('card').classList.contains('on'))timer=setTimeout(()=>{if(!$('card').classList.contains('on'))stop()},len*1000);return true}
+async function spResume(){try{await spApi('PUT','/me/player/play'+(SP.dev?'?device_id='+SP.dev:''));SP.playing=true;SP.t0=Date.now();$('front').classList.add('spin');$('play').textContent='❚❚ Pausa'}catch(e){st('Spotify: '+e.message)}}
+// --- boca abajo: cuenta regresiva y giro para revelar
+let fdArmed=false,wasDown=false,cdTimer=null;
+function cdHide(){clearInterval(cdTimer);$('cd').hidden=true}
+async function askMotion(){try{if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission()}catch(e){}}
+window.addEventListener('deviceorientation',e=>{if(!fdArmed||e.beta==null)return;const down=Math.abs(e.beta)>140||(Math.abs(e.gamma)<30&&Math.abs(e.beta)>150);const up=Math.abs(e.beta)<60;
+ if(down)wasDown=true;else if(up&&wasDown){fdArmed=false;wasDown=false;cdHide();spReveal(true)}});
+function spPlayTap(){if(SP.playing){stop();return}
+ if($('card').classList.contains('on')){spResume();return}
+ if(store.get('hc-fd',true)){askMotion();let n=3;$('cdn').textContent=n;$('cdt').textContent='Deja el celular boca abajo';$('cd').hidden=false;fdArmed=true;wasDown=false;
+  cdTimer=setInterval(()=>{n--;if(n>0){$('cdn').textContent=n;return}clearInterval(cdTimer);$('cdn').textContent='♪';$('cdt').textContent='Sonando… da vuelta el celular para revelar';spStart()},1000)}
+ else spStart()}
+function spReveal(show){fdArmed=false;cdHide();$('card').classList.toggle('on',show);if(!show)return;clearTimeout(timer);if(!SP.playing)spResume()}
+$('cdx').onclick=()=>spReveal(true);
+$('plus').onclick=()=>{if(!SP.playing)return;const p=SP.pos0+(Date.now()-SP.t0)+15000;SP.pos0=p;SP.t0=Date.now();spApi('PUT','/me/player/seek?position_ms='+Math.round(p)).catch(e=>st('Spotify: '+e.message))};
+function spUI(){const c=!!SP.tok;$('spconn').textContent=c?'Desconectar Spotify':'Conectar con Spotify';$('spst').textContent=c?'Conectado. Ten abierta la app de Spotify en este celular.':'No conectado: suenan los adelantos de 30 s.';
+ const u=store.get('hc-spuse',true);$('spuse').setAttribute('aria-pressed',u);$('spuse').textContent=u?'Sí':'No';const f=store.get('hc-fd',true);$('fd').setAttribute('aria-pressed',f);$('fd').textContent=f?'Sí':'No';$('plus').hidden=!(c&&u&&SP.playing)}
+$('spconn').onclick=()=>{if(SP.tok){SP.tok=null;store.set('hc-sp',null);spUI();next()}else spLogin()};
+$('spuse').onclick=()=>{store.set('hc-spuse',!store.get('hc-spuse',true));spUI();next()};
+$('fd').onclick=()=>{store.set('hc-fd',!store.get('hc-fd',true));spUI()};
+{const sel=store.get('hc-spfrom',null);if(sel!==null)$('spfrom').value=sel;$('spfrom').onchange=()=>store.set('hc-spfrom',$('spfrom').value);const ln=store.get('hc-len',null);if(ln!==null)$('len').value=ln;$('len').onchange=()=>store.set('hc-len',$('len').value)}
+window.__spBoot=(async()=>{const q=new URLSearchParams(location.search);if(q.get('code')){history.replaceState(null,'',location.pathname);try{await spTokenReq({grant_type:'authorization_code',code:q.get('code'),redirect_uri:RED,code_verifier:store.get('hc-spv','')});if(store.get('hc-len',null)===null)$('len').value='60';st('¡Spotify conectado!');next()}catch(e){st('No se pudo conectar Spotify: '+e.message)}}
+ else if(q.get('error')){history.replaceState(null,'',location.pathname);st('Conexión con Spotify cancelada.')}spUI()})();
+
 $('play').onclick=()=>{
  if(!cur||!ready)return;
+ if(ready==='sp'){spPlayTap();return}
  if(!audio.paused){stop();return}
  const shown=$('card').classList.contains('on');
  // tapada: parte del inicio y corta al largo elegido. Revelada: sigue desde donde quedó, sin corte.
  if(!shown){try{audio.currentTime=0}catch(e){}}else if(audio.ended||audio.currentTime>=audio.duration-0.5){try{audio.currentTime=0}catch(e){}}
  audio.play().then(()=>{$('front').classList.add('spin');$('play').textContent='❚❚ Pausa';if(!shown)timer=setTimeout(stop,+$('len').value*1000)}).catch(()=>st('El navegador bloqueó el audio. Toca ▶ de nuevo.'))};
 audio1.onended=audio2.onended=stop;
-$('rev').onclick=()=>{if(!cur)return;const on=$('card').classList.toggle('on');
+$('rev').onclick=()=>{if(!cur)return;if(ready==='sp'){spReveal(!$('card').classList.contains('on'));return}const on=$('card').classList.toggle('on');
  if(on&&second){stop();audio=audio2;try{audio2.currentTime=0}catch(e){}audio2.play().then(()=>{$('front').classList.add('spin');$('play').textContent='❚❚ Pausa'}).catch(()=>{$('play').textContent='▶ Seguir'});return}
  if(!on){audio=audio1}if(on&&ready&&audio.paused){$('play').textContent='▶ Seguir';$('play').click()}else if(!on)stop()};
 $('next').onclick=next;
