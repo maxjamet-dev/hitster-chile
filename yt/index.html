@@ -169,7 +169,7 @@ async function next(){
  setTimeout(()=>{$('year').textContent=cur.y;$('title').textContent=cur.t;$('artist').textContent=cur.a;$('tag').textContent=(cur.cl?'Chilena · ':'')+label(cur.d);
  const q=encodeURIComponent(cur.a+' '+cur.t);$('yt').href='https://www.youtube.com/results?search_query='+q;$('sp').href='https://open.spotify.com/search/'+q},300);
  const tk=++token;ready=null;$('play').disabled=true;$('hint').textContent='Cargando canción…';st('');
- if(SP.use()){const t=await spFind(cur);if(tk!==token)return;$('play').disabled=false;if(t){ready='sp';cur.sp=t;$('hint').textContent='Toca ▶ para escuchar';return}st('No la encontré en Spotify; uso el adelanto.')}
+ if(SP.use()){const t=await spFind(cur);if(tk!==token)return;$('play').disabled=false;if(t){ready='sp';cur.sp=t;$('hint').textContent='Toca ▶ para escuchar';return}st('No la encontré en Spotify ('+(SP.dbg||'')+'); uso el adelanto.')}
  const r=await findPreview(cur);if(tk!==token)return;
  $('play').disabled=false;audio=audio1;second=null;
  const url=r.a||r.b;
@@ -190,11 +190,13 @@ async function spAt(){if(!SP.tok)throw new Error('nologin');if(Date.now()<SP.tok
 async function spApi(m,p,body){const at=await spAt();const r=await fetch('https://api.spotify.com/v1'+p,{method:m,headers:{Authorization:'Bearer '+at,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
  if(r.status===204||r.status===202)return {};let j={};try{j=await r.json()}catch(e){}if(!r.ok){const e=new Error((j.error&&j.error.message)||r.status);e.status=r.status;e.reason=j.error&&j.error.reason;throw e}return j}
 async function spFind(s){if(SP.cache[s.id])return SP.cache[s.id];
- const na=norm(s.a).split(' ').filter(w=>w.length>2)[0]||norm(s.a),nt=norm(s.t);
- const tryQ=async q=>{const j=await spApi('GET','/search?type=track&limit=10&market=from_token&q='+encodeURIComponent(q));const it=(j.tracks&&j.tracks.items)||[];
-  const ok=it.filter(x=>!bad.test(x.name)&&x.artists.some(a=>norm(a.name).includes(na)));return ok.find(x=>norm(x.name).startsWith(nt.split(' ')[0]))||ok[0]};
- let t=null;try{t=await tryQ(`track:${s.t.replace(/\(.*?\)/g,'')} artist:${s.a.split(/,| & | feat/i)[0]}`)||await tryQ(s.a+' '+s.t)}catch(e){if(e.message==='nologin')return null;st('Spotify: '+e.message);return null}
- if(!t)return null;const v=[t.uri,t.duration_ms];SP.cache[s.id]=v;try{store.set('hc-spc',SP.cache)}catch(e){}return v}
+ const na=norm(s.a).split(' ').filter(w=>w.length>2)[0]||norm(s.a),nt=norm(s.t),t1=nt.split(' ')[0];let seen=0,lastErr='';
+ const tryQ=async q=>{const j=await spApi('GET','/search?type=track&limit=10&market=CL&q='+encodeURIComponent(q));const it=((j.tracks&&j.tracks.items)||[]).filter(Boolean);seen+=it.length;
+  const art=x=>(x.artists||[]).some(a=>norm(a.name||'').includes(na));const tit=x=>norm(x.name||'').startsWith(t1);
+  return it.find(x=>art(x)&&tit(x)&&!bad.test(x.name))||it.find(x=>art(x)&&tit(x))||it.find(x=>art(x))||it.find(x=>tit(x))};
+ let t=null;for(const q of [`track:${s.t.replace(/\(.*?\)/g,'')} artist:${s.a.split(/,| & | feat/i)[0]}`,s.a+' '+s.t,s.t]){try{t=await tryQ(q)}catch(e){if(e.message==='nologin')return null;lastErr=(e.status||'')+' '+e.message}if(t)break}
+ if(!t){SP.dbg=lastErr?'error '+lastErr:'0 coincidencias de '+seen+' resultados';return null}
+ const v=[t.uri,t.duration_ms];SP.cache[s.id]=v;try{store.set('hc-spc',SP.cache)}catch(e){}return v}
 async function spDevice(){const j=await spApi('GET','/me/player/devices');const ds=j.devices||[];
  const d=ds.find(x=>x.id===SP.dev)||ds.find(x=>x.type==='Smartphone')||ds.find(x=>x.is_active)||ds[0];if(d){SP.dev=d.id;store.set('hc-spdev',d.id)}return d}
 let wl=null;const wake=async()=>{try{wl=await navigator.wakeLock.request('screen')}catch(e){}};
