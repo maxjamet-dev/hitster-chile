@@ -93,10 +93,11 @@ section.set{background:var(--pan);border-radius:20px;padding:16px}
 </main>
 
 <script src="songs.js"></script>
+<script src="songs-extra.js"></script>
 <script>
 {
 // [título, artista, año, chilena(1), verificado en web(1)]
-const S=SONGS.map(s=>({t:s[0],a:s[1],y:s[2],cl:!!s[3],v:!!s[4],d:Math.floor(s[2]/10)*10}));
+const S=SONGS.concat(typeof SONGS_EXTRA!=="undefined"?SONGS_EXTRA:[]).map(s=>({t:s[0],a:s[1],y:s[2],cl:!!s[3],v:!!s[4],d:Math.floor(s[2]/10)*10}));
 const normK=x=>x.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]/g,'');
 S.forEach(s=>{s.id=normK(s.a)+'|'+normK(s.t);s.art=normK(s.a.split(/,| & | feat| y /i)[0])});
 
