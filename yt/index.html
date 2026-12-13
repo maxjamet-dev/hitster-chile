@@ -55,6 +55,7 @@ header{display:flex;justify-content:space-between;align-items:center;gap:12px;ma
 #next{background:var(--pan);border:2px solid #3a3a3a}
 button:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 button:disabled{opacity:.45}
+#spopen{display:block;text-align:center;margin:-8px 0 16px;padding:12px;border-radius:14px;background:#1ed760;color:#141414;font-weight:700;text-decoration:none}#spopen[hidden]{display:none}
 #plus{width:100%;min-height:48px;margin-top:10px;border-radius:16px;border:2px solid #3a3a3a;background:var(--pan);font-weight:700;cursor:pointer}
 #cd{position:fixed;inset:0;z-index:50;background:#141414f2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:24px}
 #cd[hidden]{display:none}#cdn{font:120px/1 'Archivo Black',sans-serif;color:var(--acc)}#cdt{font-size:20px;font-weight:700}#cdx{margin-top:20px;min-height:48px;padding:0 20px;border-radius:14px;border:2px solid #3a3a3a;background:transparent;color:var(--ink);font-weight:700}
@@ -72,6 +73,7 @@ summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weig
 <button id="plus" hidden>+15 s</button>
 <button id="ban">🙈 Nadie la conoce: sacarla</button>
 <div id="status"></div>
+<a id="spopen" href="spotify:" hidden>Abrir Spotify y volver</a>
 
 <style>
 section.set{background:var(--pan);border-radius:20px;padding:16px}
@@ -199,16 +201,17 @@ async function spFind(s){if(SP.cache[s.id])return SP.cache[s.id];
  if(!t){SP.dbg=lastErr?'error '+lastErr:'0 coincidencias de '+seen+' resultados';return null}
  const v=[t.uri,t.duration_ms];SP.cache[s.id]=v;try{store.set('hc-spc',SP.cache)}catch(e){}return v}
 async function spDevice(){const j=await spApi('GET','/me/player/devices');const ds=j.devices||[];SP.list=ds;spDevList();
- const want=store.get('hc-spwant','');const d=want?ds.find(x=>x.id===want):ds.find(x=>x.type==='Smartphone');SP.dev=d?d.id:null;return d||null}
+ const want=store.get('hc-spwant','');let d=want?ds.find(x=>x.id===want):ds.find(x=>x.type==='Smartphone');
+ if(d&&!want)store.set('hc-spphone',d.id);if(!d&&!want&&store.get('hc-spphone',null))d={id:store.get('hc-spphone',null),guess:true};SP.dev=d?d.id:null;return d||null}
 function spDevList(){const sel=$('spdev'),want=store.get('hc-spwant','');const ds=SP.list||[];
  sel.innerHTML='<option value="">Este celular</option>'+ds.filter(d=>d.type!=='Smartphone').map(d=>'<option value="'+esc(d.id)+'">'+esc(d.name)+'</option>').join('');sel.value=ds.some(d=>d.id===want)?want:''}
 let wl=null;const wake=async()=>{try{wl=await navigator.wakeLock.request('screen')}catch(e){}};
 async function spStart(){const [uri,dur]=cur.sp;const from=+$('spfrom').value*1000;const pos=Math.max(0,Math.min(from,dur-90000));
- let d=await spDevice().catch(()=>null);if(!d){cdHide();st(store.get('hc-spwant','')?'No encuentro ese aparato en Spotify. Revisa que esté encendido.':'Spotify no ve este celular. Abre la app de Spotify aquí, pon play a cualquier canción 2 segundos y vuelve.');return false}
+ let d=await spDevice().catch(()=>null);if(!d){spLost(store.get('hc-spwant','')?'No encuentro ese aparato en Spotify. Revisa que esté encendido.':'El iPhone "durmió" la app de Spotify. Toca el botón verde, dale play a cualquier canción y vuelve aquí.');return false}
  const go=()=>spApi('PUT','/me/player/play?device_id='+d.id,{uris:[uri],position_ms:pos});
  try{await go()}catch(e){if(e.status===404||e.reason==='NO_ACTIVE_DEVICE'){
-  try{await spApi('PUT','/me/player',{device_ids:[d.id],play:false});await go()}catch(e2){cdHide();st('Spotify no respondió: '+e2.message);return false}}else{cdHide();st('Spotify: '+(e.status===403?'tu cuenta necesita Premium o no está autorizada en la app de Spotify':e.message));return false}}
- SP.playing=true;SP.t0=Date.now();SP.pos0=pos;
+  try{await spApi('PUT','/me/player',{device_ids:[d.id],play:false});await go()}catch(e2){spLost('El iPhone "durmió" la app de Spotify. Toca el botón verde, dale play a cualquier canción y vuelve aquí.');return false}}else{cdHide();st('Spotify: '+(e.status===403?'tu cuenta necesita Premium o no está autorizada en la app de Spotify':e.message));return false}}
+ SP.playing=true;SP.t0=Date.now();SP.pos0=pos;$('spopen').hidden=true;
  // La app de Spotify en el celular a veces ignora position_ms al empezar: forzamos el salto y lo verificamos.
  if(pos>0){const seek=()=>spApi('PUT','/me/player/seek?position_ms='+pos+'&device_id='+d.id).then(()=>{SP.t0=Date.now();SP.pos0=pos}).catch(()=>{});
   setTimeout(seek,700);setTimeout(async()=>{try{const s=await spApi('GET','/me/player');if(s&&s.progress_ms!=null&&s.progress_ms<pos-3000)seek()}catch(e){}},2200)}$('front').classList.add('spin');$('play').textContent='❚❚ Pausa';$('plus').hidden=false;wake();
@@ -217,6 +220,7 @@ async function spResume(){try{await spApi('PUT','/me/player/play'+(SP.dev?'?devi
 // --- boca abajo: cuenta regresiva y giro para revelar
 let fdArmed=false,wasDown=false,cdTimer=null;
 function cdHide(){clearInterval(cdTimer);$('cd').hidden=true}
+function spLost(msg){cdHide();st(msg);$('spopen').hidden=false}
 async function askMotion(){try{if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission()}catch(e){}}
 window.addEventListener('deviceorientation',e=>{if(!fdArmed||e.beta==null)return;const down=Math.abs(e.beta)>140||(Math.abs(e.gamma)<30&&Math.abs(e.beta)>150);const up=Math.abs(e.beta)<60;
  if(down)wasDown=true;else if(up&&wasDown){fdArmed=false;wasDown=false;cdHide();spReveal(true)}});
