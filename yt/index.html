@@ -91,6 +91,7 @@ section.set{background:var(--pan);border-radius:20px;padding:16px}
  <div id="spbox"><h2>Spotify (canción completa)</h2><p id="spst">No conectado: suenan los adelantos de 30 s.</p>
  <button id="spconn">Conectar con Spotify</button>
  <div class="row"><span>Usar Spotify</span><button class="sw" id="spuse" aria-pressed="true">Sí</button></div>
+ <div class="row"><span>Sonar en</span><select id="spdev"><option value="">Este celular</option></select></div>
  <div class="row"><span>Partir desde</span><select id="spfrom"><option value="0">el inicio</option><option value="30">0:30</option><option value="45" selected>0:45</option><option value="60">1:00</option></select></div>
  <div class="row"><span>Modo boca abajo</span><button class="sw" id="fd" aria-pressed="true">Sí</button></div></div>
  <h2>Décadas</h2>
@@ -197,12 +198,15 @@ async function spFind(s){if(SP.cache[s.id])return SP.cache[s.id];
  let t=null;for(const q of [`track:${s.t.replace(/\(.*?\)/g,'')} artist:${s.a.split(/,| & | feat/i)[0]}`,s.a+' '+s.t,s.t]){try{t=await tryQ(q)}catch(e){if(e.message==='nologin')return null;lastErr=(e.status||'')+' '+e.message}if(t)break}
  if(!t){SP.dbg=lastErr?'error '+lastErr:'0 coincidencias de '+seen+' resultados';return null}
  const v=[t.uri,t.duration_ms];SP.cache[s.id]=v;try{store.set('hc-spc',SP.cache)}catch(e){}return v}
-async function spDevice(){const j=await spApi('GET','/me/player/devices');const ds=j.devices||[];
- const d=ds.find(x=>x.id===SP.dev)||ds.find(x=>x.type==='Smartphone')||ds.find(x=>x.is_active)||ds[0];if(d){SP.dev=d.id;store.set('hc-spdev',d.id)}return d}
+async function spDevice(){const j=await spApi('GET','/me/player/devices');const ds=j.devices||[];SP.list=ds;spDevList();
+ const want=store.get('hc-spwant','');const d=want?ds.find(x=>x.id===want):ds.find(x=>x.type==='Smartphone');SP.dev=d?d.id:null;return d||null}
+function spDevList(){const sel=$('spdev'),want=store.get('hc-spwant','');const ds=SP.list||[];
+ sel.innerHTML='<option value="">Este celular</option>'+ds.filter(d=>d.type!=='Smartphone').map(d=>'<option value="'+esc(d.id)+'">'+esc(d.name)+'</option>').join('');sel.value=ds.some(d=>d.id===want)?want:''}
 let wl=null;const wake=async()=>{try{wl=await navigator.wakeLock.request('screen')}catch(e){}};
 async function spStart(){const [uri,dur]=cur.sp;const from=+$('spfrom').value*1000;const pos=Math.max(0,Math.min(from,dur-90000));
- const go=()=>spApi('PUT','/me/player/play'+(SP.dev?'?device_id='+SP.dev:''),{uris:[uri],position_ms:pos});
- try{await go()}catch(e){if(e.status===404||e.reason==='NO_ACTIVE_DEVICE'){const d=await spDevice().catch(()=>null);if(!d){cdHide();st('Abre la app de Spotify en este celular, pon play a cualquier canción 2 segundos y vuelve aquí.');return false}
+ let d=await spDevice().catch(()=>null);if(!d){cdHide();st(store.get('hc-spwant','')?'No encuentro ese aparato en Spotify. Revisa que esté encendido.':'Spotify no ve este celular. Abre la app de Spotify aquí, pon play a cualquier canción 2 segundos y vuelve.');return false}
+ const go=()=>spApi('PUT','/me/player/play?device_id='+d.id,{uris:[uri],position_ms:pos});
+ try{await go()}catch(e){if(e.status===404||e.reason==='NO_ACTIVE_DEVICE'){
   try{await spApi('PUT','/me/player',{device_ids:[d.id],play:false});await go()}catch(e2){cdHide();st('Spotify no respondió: '+e2.message);return false}}else{cdHide();st('Spotify: '+(e.status===403?'tu cuenta necesita Premium o no está autorizada en la app de Spotify':e.message));return false}}
  SP.playing=true;SP.t0=Date.now();SP.pos0=pos;$('front').classList.add('spin');$('play').textContent='❚❚ Pausa';$('plus').hidden=false;wake();
  const len=+$('len').value;clearTimeout(timer);if(len>0&&!$('card').classList.contains('on'))timer=setTimeout(()=>{if(!$('card').classList.contains('on'))stop()},len*1000);return true}
@@ -223,12 +227,14 @@ $('cdx').onclick=()=>spReveal(true);
 $('plus').onclick=()=>{if(!SP.playing)return;const p=SP.pos0+(Date.now()-SP.t0)+15000;SP.pos0=p;SP.t0=Date.now();spApi('PUT','/me/player/seek?position_ms='+Math.round(p)).catch(e=>st('Spotify: '+e.message))};
 function spUI(){const c=!!SP.tok;$('spconn').textContent=c?'Desconectar Spotify':'Conectar con Spotify';$('spst').textContent=c?'Conectado. Ten abierta la app de Spotify en este celular.':'No conectado: suenan los adelantos de 30 s.';
  const u=store.get('hc-spuse',true);$('spuse').setAttribute('aria-pressed',u);$('spuse').textContent=u?'Sí':'No';const f=store.get('hc-fd',true);$('fd').setAttribute('aria-pressed',f);$('fd').textContent=f?'Sí':'No';$('plus').hidden=!(c&&u&&SP.playing)}
+$('spdev').onchange=()=>{store.set('hc-spwant',$('spdev').value)};
+$('spdev').onfocus=()=>{spDevice().catch(()=>{})};
 $('spconn').onclick=()=>{if(SP.tok){SP.tok=null;store.set('hc-sp',null);spUI();next()}else spLogin()};
 $('spuse').onclick=()=>{store.set('hc-spuse',!store.get('hc-spuse',true));spUI();next()};
 $('fd').onclick=()=>{store.set('hc-fd',!store.get('hc-fd',true));spUI()};
 {const sel=store.get('hc-spfrom',null);if(sel!==null)$('spfrom').value=sel;$('spfrom').onchange=()=>store.set('hc-spfrom',$('spfrom').value);const ln=store.get('hc-len',null);if(ln!==null)$('len').value=ln;$('len').onchange=()=>store.set('hc-len',$('len').value)}
 window.__spBoot=(async()=>{const q=new URLSearchParams(location.search);if(q.get('code')){history.replaceState(null,'',location.pathname);try{await spTokenReq({grant_type:'authorization_code',code:q.get('code'),redirect_uri:RED,code_verifier:store.get('hc-spv','')});if(store.get('hc-len',null)===null)$('len').value='60';st('¡Spotify conectado!');next()}catch(e){st('No se pudo conectar Spotify: '+e.message)}}
- else if(q.get('error')){history.replaceState(null,'',location.pathname);st('Conexión con Spotify cancelada.')}spUI()})();
+ else if(q.get('error')){history.replaceState(null,'',location.pathname);st('Conexión con Spotify cancelada.')}spUI();if(SP.tok)spDevice().catch(()=>{})})();
 
 $('play').onclick=()=>{
  if(!cur||!ready)return;
