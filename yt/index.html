@@ -162,13 +162,13 @@ async function findPreview(song){
  const dz=(async()=>{try{const d=await jsonp(`https://api.deezer.com/search?q=${q}&output=jsonp&limit=15`);const r=pick((d.data||[]).map(x=>({...x,an:x.artist&&x.artist.name})),song,'title','an');if(r&&r.preview)return r.preview}catch(e){}return null})();
  const [a,b]=await Promise.all([ap,dz]);return {a,b}}
 
-function stop(){clearTimeout(timer);if(SP.playing){SP.playing=false;spApi('PUT','/me/player/pause').catch(()=>{})}audio1.pause();audio2.pause();$('front').classList.remove('spin');$('play').textContent='▶ Escuchar';$('plus').hidden=true}
+function stop(){clearTimeout(timer);if(typeof SP!=='undefined'&&SP.seekT){SP.seekT.forEach(clearTimeout);SP.seekT=null}if(SP.playing){SP.playing=false;SP.pos0+=Date.now()-SP.t0;spApi('PUT','/me/player/pause').catch(()=>{})}audio1.pause();audio2.pause();$('front').classList.remove('spin');$('play').textContent=(typeof SP!=='undefined'&&cur&&SP.started===cur.id)?'▶ Seguir':'▶ Escuchar';$('plus').hidden=true}
 async function next(){
  stop();$('card').classList.remove('on');
  let p=pool();if(!p.length){cur=null;st('Elige al menos una década.');counts();return}
  let left=p.filter(s=>!played.has(s.id));
  if(!left.length){st('¡Se acabaron las canciones! Toca “Reiniciar partida”.');cur=null;counts();return}
- cur=pickSong(left);played.add(cur.id);store.set('hc-played2',[...played]);recent.push({a:cur.art,d:cur.d});recent=recent.slice(-20);store.set('hc-recent',recent);counts();
+ cur=pickSong(left);$('play').textContent='▶ Escuchar';played.add(cur.id);store.set('hc-played2',[...played]);recent.push({a:cur.art,d:cur.d});recent=recent.slice(-20);store.set('hc-recent',recent);counts();
  setTimeout(()=>{$('year').textContent=cur.y;$('title').textContent=cur.t;$('artist').textContent=cur.a;$('tag').textContent=(cur.cl?'Chilena · ':'')+label(cur.d);
  const q=encodeURIComponent(cur.a+' '+cur.t);$('yt').href='https://www.youtube.com/results?search_query='+q;$('sp').href='https://open.spotify.com/search/'+q},300);
  const tk=++token;ready=null;$('play').disabled=true;$('hint').textContent='Cargando canción…';st('');
@@ -211,12 +211,13 @@ async function spStart(){const [uri,dur]=cur.sp;const from=+$('spfrom').value*10
  const go=()=>spApi('PUT','/me/player/play?device_id='+d.id,{uris:[uri],position_ms:pos});
  try{await go()}catch(e){if(e.status===404||e.reason==='NO_ACTIVE_DEVICE'){
   try{await spApi('PUT','/me/player',{device_ids:[d.id],play:false});await go()}catch(e2){spLost('El iPhone "durmió" la app de Spotify. Toca el botón verde, dale play a cualquier canción y vuelve aquí.');return false}}else{cdHide();st('Spotify: '+(e.status===403?'tu cuenta necesita Premium o no está autorizada en la app de Spotify':e.message));return false}}
- SP.playing=true;SP.t0=Date.now();SP.pos0=pos;$('spopen').hidden=true;
+ SP.playing=true;SP.started=cur.id;SP.t0=Date.now();SP.pos0=pos;$('spopen').hidden=true;
  // La app de Spotify en el celular a veces ignora position_ms al empezar: forzamos el salto y lo verificamos.
  if(pos>0){const seek=()=>spApi('PUT','/me/player/seek?position_ms='+pos+'&device_id='+d.id).then(()=>{SP.t0=Date.now();SP.pos0=pos}).catch(()=>{});
-  setTimeout(seek,700);setTimeout(async()=>{try{const s=await spApi('GET','/me/player');if(s&&s.progress_ms!=null&&s.progress_ms<pos-3000)seek()}catch(e){}},2200)}$('front').classList.add('spin');$('play').textContent='❚❚ Pausa';$('plus').hidden=false;wake();
+  SP.seekT=[setTimeout(seek,700),setTimeout(async()=>{try{const s=await spApi('GET','/me/player');if(s&&s.progress_ms!=null&&s.progress_ms<pos-3000)seek()}catch(e){}},2200)]}$('front').classList.add('spin');$('play').textContent='❚❚ Pausa';$('plus').hidden=false;wake();
  const len=+$('len').value;clearTimeout(timer);if(len>0&&!$('card').classList.contains('on'))timer=setTimeout(()=>{if(!$('card').classList.contains('on'))stop()},len*1000);return true}
-async function spResume(){try{await spApi('PUT','/me/player/play'+(SP.dev?'?device_id='+SP.dev:''));SP.playing=true;SP.t0=Date.now();$('front').classList.add('spin');$('play').textContent='❚❚ Pausa'}catch(e){st('Spotify: '+e.message)}}
+async function spResume(){const d=await spDevice().catch(()=>null);try{await spApi('PUT','/me/player/play'+(d?'?device_id='+d.id:''));SP.playing=true;SP.t0=Date.now();$('front').classList.add('spin');$('play').textContent='❚❚ Pausa';$('plus').hidden=false;$('spopen').hidden=true;
+ const len=+$('len').value;clearTimeout(timer);if(len>0&&!$('card').classList.contains('on'))timer=setTimeout(()=>{if(!$('card').classList.contains('on'))stop()},len*1000)}catch(e){spLost('El iPhone "durmió" la app de Spotify. Toca el botón verde, dale play a cualquier canción y vuelve aquí.')}}
 // --- boca abajo: cuenta regresiva y giro para revelar
 let fdArmed=false,wasDown=false,cdTimer=null;
 function cdHide(){clearInterval(cdTimer);$('cd').hidden=true}
@@ -225,7 +226,7 @@ async function askMotion(){try{if(typeof DeviceOrientationEvent!=='undefined'&&D
 window.addEventListener('deviceorientation',e=>{if(!fdArmed||e.beta==null)return;const down=Math.abs(e.beta)>140||(Math.abs(e.gamma)<30&&Math.abs(e.beta)>150);const up=Math.abs(e.beta)<60;
  if(down)wasDown=true;else if(up&&wasDown){fdArmed=false;wasDown=false;cdHide();spReveal(true)}});
 function spPlayTap(){if(SP.playing){stop();return}
- if($('card').classList.contains('on')){spResume();return}
+ if($('card').classList.contains('on')||SP.started===cur.id){spResume();return}
  if(store.get('hc-fd',true)){askMotion();let n=3;$('cdn').textContent=n;$('cdt').textContent='Deja el celular boca abajo';$('cd').hidden=false;fdArmed=true;wasDown=false;
   cdTimer=setInterval(()=>{n--;if(n>0){$('cdn').textContent=n;return}clearInterval(cdTimer);$('cdn').textContent='♪';$('cdt').textContent='Sonando… da vuelta el celular para revelar';spStart()},1000)}
  else spStart()}
